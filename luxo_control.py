@@ -47,7 +47,7 @@ def create_linear_trajectory(p0, p1, num_steps):
 # Physical Parameters
 L = [0.3, 0.3, 0.3]
 M = [2, 0.1, 0.1, 0.1]
-q0 = np.array(([0.6, -0.5, 0.5]))
+q0 = np.array(([0.5, 0.0, 0.0]))
 
 # Jump parameters
 t_end = 1.0                                 # Duration of jump (s)
@@ -82,11 +82,21 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
         qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
         # Move to initial position
-        while((abs(q[0]-q0[0]) > 0.05) or (abs(q[1]-q0[1]) > 0.05) or (abs(q[2]-q0[2]) > 0.05) or abs(qd[0]) > 0.01 or abs(qd[1]) > 0.01 or abs(qd[2]) > 0.01 and has_ran==False):
-            print(f"Moving to initial position: {q}")
-            data.ctrl[0] = q0[0]
-            data.ctrl[1] = q0[1]
-            data.ctrl[2] = q0[2]
+        angle_tol = 0.01
+
+        qi = [0.0, 0.0, 0.0]
+
+        while((abs(q[0]-q0[0]) > angle_tol) or (abs(q[1]-q0[1]) > angle_tol) or (abs(q[2]-q0[2]) > angle_tol) or abs(qd[0]) > angle_tol or abs(qd[1]) > angle_tol or abs(qd[2]) > angle_tol or data.time < 25.0 and has_ran==False):
+            print(f"Error q1: {round(q[0] - q0[0] , 5)} q2: {round(q[1] - q0[1] , 5)} q3: {round(q[2] - q0[2] , 5)}")
+            data.ctrl[0] = -30.0 * (q[0] - q0[0]) - 8 * qd[0] - 3.0 * min(qi[0], 5.0)
+            data.ctrl[1] = -20.0 * (q[1] - q0[1]) - 1.0 * qd[1] - 3.0 * min(qi[1], 5.0)
+            data.ctrl[2] = -20.0 * (q[2] - q0[2]) - 1.0 * qd[2] - 3.0 * min(qi[2], 5.0)
+
+
+            qi[0] += (q[0] - q0[0]) * dt
+            qi[1] += (q[1] - q0[1]) * dt
+            qi[2] += (q[2] - q0[2]) * dt
+
 
             mujoco.mj_step(model, data)
             viewer.sync()
