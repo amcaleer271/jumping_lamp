@@ -79,16 +79,49 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
             self.integral = 0.0 
             self.kp, self.ki, self.kd = kp, ki, kd
             self.integral_limit = 5.0
-            self.dt = 0.01
+            self.dt = model.opt.timestep
 
         def set_integral_limit(self, limit):
             self.integral_limit = limit
 
+        def reset_integral(self):
+            self.integral = 0.0
+
         def control(self, q, qd, qdes):
-            u = self.kp * (qdes - q) + self.ki * min(self.integral_limit, self.integral) + self.kd * qd
+
+            # Clamp integral term
+            if self.integral > 0.0:
+                ui = min(self.integral_limit, self.integral)
+            else:
+                ui = max(-1.0 * self.integral_limit, self.integral)
+
+            u = self.kp * (qdes - q) + self.ki * ui + self.kd * qd
             self.integral += self.dt * (qdes - q)
 
+            #print(f"P: {round(self.kp * (qdes - q), 5)} | I: {round(self.ki * ui, 5)} | D: {round(self.kd * qd, 5)}") # PID Debug
             return u
+
+    def execute_trajectory(trajectory):
+        for waypoint in trajectory:
+            print(f"moving to {waypoint}")
+            q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
+            qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
+            angle_tol = 0.01
+            while((abs(q[0]-waypoint[0]) > angle_tol) or (abs(q[1]-waypoint[1]) > angle_tol) or (abs(q[2]-waypoint[2]) > angle_tol) or abs(qd[0]) > angle_tol or abs(qd[1]) > angle_tol or abs(qd[2]) > angle_tol):
+                
+                q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
+                qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
+
+                print(f"moving to {waypoint} | Current pose: {round(q[0], 5)}  {round(q[1], 5)}  {round(q[2], 5)}")
+
+                data.ctrl[0] = joint_1_pid.control(q[0], qd[0], waypoint[0])
+                data.ctrl[1] = joint_2_pid.control(q[1], qd[1], waypoint[1])
+                data.ctrl[2] = joint_3_pid.control(q[2], qd[2], waypoint[2])
+
+                mujoco.mj_step(model, data)
+                viewer.sync()
+                time.sleep(dt)
+
 
     while viewer.is_running():
         current_time = time.time() - start_time
@@ -101,59 +134,16 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         angle_tol = 0.01
 
         # Create PID controller objects with gains
-        joint_1_pid = PID_Controller(25.0, 3.0, -6.0)
-        joint_2_pid = PID_Controller(20.0, 3.0, -1.0)
-        joint_3_pid = PID_Controller(20.0, 3.0, -1.0)
+        joint_1_pid = PID_Controller(140.0, 165, -3.0)
+        joint_2_pid = PID_Controller(50.0, 45.0, -0.6)
+        joint_3_pid = PID_Controller(45.0, 13.0, -0.4)
 
-        # Move robot to initial configuration
-        while((abs(q[0]-q0[0]) > angle_tol) or (abs(q[1]-q0[1]) > angle_tol) or (abs(q[2]-q0[2]) > angle_tol) or abs(qd[0]) > angle_tol or abs(qd[1]) > angle_tol or abs(qd[2]) > angle_tol or data.time < 10.0 and has_ran==False):
-            q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-            qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
-           
-            data.ctrl[0] = joint_1_pid.control(q[0], qd[0], q0[0])
-            data.ctrl[1] = joint_2_pid.control(q[1], qd[1], q0[1])
-            data.ctrl[2] = joint_3_pid.control(q[2], qd[2], q0[2])
-
-            mujoco.mj_step(model, data)
-            viewer.sync()
-            time.sleep(dt)
-
-        q0 = np.array(([-0.5, 0.8, 0.5]))
-        # Move robot to second configuration
-        while((abs(q[0]-q0[0]) > angle_tol) or (abs(q[1]-q0[1]) > angle_tol) or (abs(q[2]-q0[2]) > angle_tol) or abs(qd[0]) > angle_tol or abs(qd[1]) > angle_tol or abs(qd[2]) > angle_tol or data.time < 10.0 and has_ran==False):
-            q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-            qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
-           
-            data.ctrl[0] = joint_1_pid.control(q[0], qd[0], q0[0])
-            data.ctrl[1] = joint_2_pid.control(q[1], qd[1], q0[1])
-            data.ctrl[2] = joint_3_pid.control(q[2], qd[2], q0[2])
-
-            mujoco.mj_step(model, data)
-            viewer.sync()
-            time.sleep(dt)
-            
-
-        print("At initial position")
-        start_wait = current_time
-        while(current_time - start_wait < 5):
-            mujoco.mj_step(model, data)
-            viewer.sync()
-            time.sleep(dt)
-        has_ran = True
-
-        waypoint_num = 0
-        for waypoint in trajectory:
-            print(f"moving to waypoint {waypoint_num}: {waypoint}")
-            print(f"Current joint angles: {q}")
-            while((abs(q[0]-waypoint[0]) > 0.05) or (abs(q[1]-waypoint[1]) > 0.05) or (abs(q[2]-waypoint[2]) > 0.05)):
-                data.ctrl[0] = waypoint[0]
-                data.ctrl[1] = waypoint[1]
-                data.ctrl[2] = waypoint[2]
-                mujoco.mj_step(model, data)
-                viewer.sync()
-                time.sleep(dt)
-                q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-            waypoint_num += 1
+        trajectory = []
+        for x in range(80):
+            trajectory.append([0.0125*x, -0.0125*x, 0.0125*x])
+        for x in range(160):
+                    trajectory.append([0.0125*80 - 0.0125*x , -0.0125*80 + 0.0125 * x, 0.0125*80 - 0.0125*x])
+        execute_trajectory(trajectory)
 
 
         
