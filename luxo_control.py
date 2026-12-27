@@ -107,6 +107,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 
     # Perform a jump at the desired acceleration vector
     def jump(a_des, dt, q0, N):
+        # TODO find how to cancel out/control moment (arm currently start to rotate)
         trajectory = [q0]
         qi = np.array((q0))
         a_des = np.array((a_des))
@@ -152,7 +153,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         joint_3_pid = PID_Controller(11.0, 2.0, -0.4)
 
         # Perform Jump
-        jump([7.5, 0.0], dt, q0, 38)
+        jump([7.2, 1.0], dt, q0, 38)
 
         # Reset Position
         move_to_pose(q0)
