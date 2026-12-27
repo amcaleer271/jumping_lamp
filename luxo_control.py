@@ -9,20 +9,20 @@ from math import sin, cos, pi, ceil
 model = mujoco.MjModel.from_xml_path("luxo_model.xml")
 data = mujoco.MjData(model)
 
-def Jv(q, L, M):
-    """2x3 Jacobian of the COM velocity: v_com = Jv @ qdot.
+# Function to compute the CoM Velocity Jacobian
+# Inputs: 
+# Current joint values q (rads)
+# Joint lengths L (m)
+# Joint masses M (kg)
 
-    q: joint angles [T1, T2, T3] in rad
-    L: link lengths [l1, l2, l3]
-    M: point masses [m1, m2, m3, m4] at p0..p3
-    """
+def Jv(q, L, M):
     l1, l2, l3 = L
     m1, m2, m3, m4 = M
     Mt = m1 + m2 + m3 + m4
 
-    A = l1 * (m2 + m3 + m4) / Mt
-    B = l2 * (m3 + m4) / Mt
-    C = (l3 * m4) / Mt
+    A =  l1 * (0.5 *m2 + m3 + m4) / Mt
+    B = l2 * (0.5 * m3 + m4) / Mt
+    C =  (l3 * 0.5 * m4) / Mt
 
     a = np.cumsum(q)  # absolute angles: T1, T1+T2, T1+T2+T3
     r = np.array([A, B, C])
@@ -36,7 +36,16 @@ def Jv(q, L, M):
     ],dtype=float)
 
 with mujoco.viewer.launch_passive(model, data) as viewer:
-    start_time = time.time()    
+
+    # Useful helper functions
+    def set_pose(pose):
+        data.qpos[7:10] = pose
+        mujoco.mj_forward(model, data)
+    
+    def get_joint_values():
+        q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
+        qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
+        return q, qd
 
     class PID_Controller:
         def __init__(self, kp, ki, kd):
@@ -45,14 +54,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
             self.integral_limit = 5.0
             self.dt = model.opt.timestep
 
-        def set_integral_limit(self, limit):
-            self.integral_limit = limit
-
-        def reset_integral(self):
-            self.integral = 0.0
-
         def control(self, q, qd, qdes):
-
             # Clamp integral term
             if self.integral > 0.0:
                 ui = min(self.integral_limit, self.integral)
@@ -63,85 +65,98 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
             self.integral += self.dt * (qdes - q)
             return u
 
-    def set_pose(pose):
-        data.qpos[7:10] = pose
-        mujoco.mj_forward(model, data)
+    # linearly move to a desired pose in joint space, optionally in a set time t
+    def move_to_pose(q_des, t = None, num_steps=100):
+        q0 = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
+        
+        trajectory = []
 
-    def execute_trajectory(trajectory):
-        jac_com = np.zeros((3, model.nv))
-        for waypoint in trajectory:
-            print(f"moving to {waypoint}")
-            q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-            qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
-            angle_tol = 0.01
-            vel_tol = 0.25
-            while((abs(q[0]-waypoint[0]) > angle_tol) or (abs(q[1]-waypoint[1]) > angle_tol) or (abs(q[2]-waypoint[2]) > angle_tol)):
-                
-                q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-                qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
+        # Create and execute trajectory with linear distance between each waypoint
+        if t == None:
+            for i in range(num_steps):
+                trajectory.append([q0[0] + i* (q_des [0] - q0[0])/num_steps, q0[1] + i* (q_des [1] - q0[1])/num_steps, q0[2] + i* (q_des [2] - q0[2])/num_steps,])
+
+            for waypoint in trajectory:
+                q, qd = get_joint_values()
+                angle_tol = 0.01
+                while((abs(q[0]-waypoint[0]) > angle_tol) or (abs(q[1]-waypoint[1]) > angle_tol) or (abs(q[2]-waypoint[2]) > angle_tol)):
+                            
+                    q, qd = get_joint_values()
+                    data.ctrl[0] = joint_1_pid.control(q[0], qd[0], waypoint[0]) + data.qfrc_bias[6]
+                    data.ctrl[1] = joint_2_pid.control(q[1], qd[1], waypoint[1]) + data.qfrc_bias[7]
+                    data.ctrl[2] = joint_3_pid.control(q[2], qd[2], waypoint[2]) + data.qfrc_bias[8]
+            
+                    mujoco.mj_step(model, data)
+                    viewer.sync()
+                    time.sleep(dt)
+
+        # Create and execute a trajectory to be executed in time t
+        else:
+            for i in range(round(t/dt)):
+                trajectory.append([q0[0] + i*dt* (q_des [0] - q0[0]), q0[1] + i*dt* (q_des [1] - q0[1]), q0[2] + i*dt* (q_des [2] - q0[2]),])
+
+            for waypoint in trajectory:
+                q, qd = get_joint_values()
                 data.ctrl[0] = joint_1_pid.control(q[0], qd[0], waypoint[0]) + data.qfrc_bias[6]
                 data.ctrl[1] = joint_2_pid.control(q[1], qd[1], waypoint[1]) + data.qfrc_bias[7]
                 data.ctrl[2] = joint_3_pid.control(q[2], qd[2], waypoint[2]) + data.qfrc_bias[8]
-
+                
                 mujoco.mj_step(model, data)
                 viewer.sync()
                 time.sleep(dt)
 
-    # linearly move to a desired pose
-    def move_to_pose(q_des, num_steps=100):
-        q0 = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-
-        trajectory = []
-        for i in range(num_steps):
-            trajectory.append([q0[0] + i* (q_des [0] - q0[0])/num_steps, q0[1] + i* (q_des [1] - q0[1])/num_steps, q0[2] + i* (q_des [2] - q0[2])/num_steps,])
-
-        execute_trajectory(trajectory)
-
-    def track_acceleration(a_des, v_des, dt, q0, N):
+    # Perform a jump at the desired acceleration vector
+    def jump(a_des, dt, q0, N):
         trajectory = [q0]
-        q = np.array((q0))
+        qi = np.array((q0))
         a_des = np.array((a_des))
-        v_des = np.array((v_des))
+        v = np.array(([0.0, 0.0]))
+
+        q_min = np.array([-1.57, -3.14, -3.14])   
+        q_max = np.array([ 1.57,  3.14,  3.14])
 
         # Generate trajectory
         for i in range(N+1):
             
-            v_des += a_des * dt
-            qd = np.linalg.pinv(Jv(trajectory[i], [0.3, 0.6, 0.3], [5.0, 1.0, 1.0, 1.0])) @ v_des
+            v += a_des * dt
+            qd = np.linalg.pinv(Jv(trajectory[i], [0.3, 0.6, 0.6], [2.0, 1.0, 1.5, 1.5])) @ v
 
-            q += qd.copy() * dt
-            trajectory.append(q.copy())
+            qi = np.clip(qi + qd.copy() * dt, q_min, q_max)  #clamp joint angles
+            if (qi.copy()[0] < 0.025):
+                break
+                
+            trajectory.append(qi.copy())
+
 
         for waypoint in trajectory:
+            q, qd = get_joint_values()
 
-
-            q = np.array((float(data.joint('joint1').qpos),float(data.joint('joint2').qpos),(float(data.joint('joint3').qpos))))
-            qd = np.array((float(data.joint('joint1').qvel),float(data.joint('joint2').qvel),(float(data.joint('joint3').qvel))))
             data.ctrl[0] = joint_1_pid.control(q[0], qd[0], waypoint[0]) + data.qfrc_bias[6]
             data.ctrl[1] = joint_2_pid.control(q[1], qd[1], waypoint[1]) + data.qfrc_bias[7]
             data.ctrl[2] = joint_3_pid.control(q[2], qd[2], waypoint[2]) + data.qfrc_bias[8]
-            
             mujoco.mj_step(model, data)
             viewer.sync()
             time.sleep(dt)
 
-        
+    # Initial Pose
+    mujoco.mj_resetData(model, data)
+    q0 = [1.2, -2.5, 2.5]
+    set_pose(q0)
+    
     while viewer.is_running():
         dt = model.opt.timestep
-
-        # Initial Pose
-        q0 = [1.4, -2.0, 2.0]
-        set_pose(q0)
-
 
         # Create PID controller objects with gains
         joint_1_pid = PID_Controller(74.0, 8.0, -4.8)
         joint_2_pid = PID_Controller(21.0, 9.0, -1.0)
         joint_3_pid = PID_Controller(11.0, 2.0, -0.4)
 
-        track_acceleration([5.0, 0.0], [0.0, 0.0], dt, q0, 100)
+        # Perform Jump
+        jump([7.5, 0.0], dt, q0, 38)
 
-        time.sleep(10)
+        # Reset Position
+        move_to_pose(q0)
+
         mujoco.mj_step(model, data)
         viewer.sync()
         time.sleep(dt)
