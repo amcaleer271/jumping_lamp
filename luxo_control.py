@@ -26,8 +26,8 @@ def Jv(q, L, M):
 
     a = np.cumsum(q)  # absolute angles: T1, T1+T2, T1+T2+T3
     r = np.array([A, B, C])
-    x = -r * np.sin(a)
-    y = r * np.cos(a)
+    x = r * np.cos(a)
+    y = -r * np.sin(a)
 
     # column j sums the terms from link j outward
     return np.array([
@@ -128,7 +128,6 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
                 
             trajectory.append(qi.copy())
 
-
         for waypoint in trajectory:
             q, qd = get_joint_values()
 
@@ -153,7 +152,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         joint_3_pid = PID_Controller(11.0, 2.0, -0.4)
 
         # Perform Jump
-        jump([7.2, 1.0], dt, q0, 38)
+        jump([1.5, 7.0], dt, q0, 100)
 
         # Reset Position
         move_to_pose(q0)
