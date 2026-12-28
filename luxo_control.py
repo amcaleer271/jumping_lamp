@@ -120,7 +120,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         for i in range(N+1):
             
             v += a_des * dt
-            qd = np.linalg.pinv(Jv(trajectory[i], [0.6, 0.6, 0.6], [2.0, 1.0, 1.5, 1.5])) @ v
+            qd = np.linalg.pinv(Jv(trajectory[i], [0.6, 0.6, 0.3], [2.0, 1.0, 1.5, 1.5])) @ v
 
             qi = np.clip(qi + qd.copy() * dt, q_min, q_max)  #clamp joint angles
             if (qi.copy()[0] < 0.025):
@@ -134,6 +134,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
             data.ctrl[0] = joint_1_pid.control(q[0], qd[0], waypoint[0]) + data.qfrc_bias[6]
             data.ctrl[1] = joint_2_pid.control(q[1], qd[1], waypoint[1]) + data.qfrc_bias[7]
             data.ctrl[2] = joint_3_pid.control(q[2], qd[2], waypoint[2]) + data.qfrc_bias[8]
+
             mujoco.mj_step(model, data)
             viewer.sync()
             time.sleep(dt)
@@ -153,7 +154,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 
         # Find a way to determine the desired acceleration vector to produce controlled jump
         # Perform Jump
-        jump([0.0, 7.0], dt, q0, 100)
+        jump([-0.1, 7.0], dt, q0, 100)
 
         # Reset Position
         move_to_pose(q0, num_steps=30)
