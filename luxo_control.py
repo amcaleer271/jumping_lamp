@@ -78,7 +78,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 
             for waypoint in trajectory:
                 q, qd = get_joint_values()
-                angle_tol = 0.01
+                angle_tol = 0.1
                 while((abs(q[0]-waypoint[0]) > angle_tol) or (abs(q[1]-waypoint[1]) > angle_tol) or (abs(q[2]-waypoint[2]) > angle_tol)):
                             
                     q, qd = get_joint_values()
@@ -107,7 +107,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
 
     # Perform a jump at the desired acceleration vector
     def jump(a_des, dt, q0, N):
-        # TODO find how to cancel out/control moment (arm currently start to rotate)
+        
         trajectory = [q0]
         qi = np.array((q0))
         a_des = np.array((a_des))
@@ -120,7 +120,7 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         for i in range(N+1):
             
             v += a_des * dt
-            qd = np.linalg.pinv(Jv(trajectory[i], [0.3, 0.6, 0.6], [2.0, 1.0, 1.5, 1.5])) @ v
+            qd = np.linalg.pinv(Jv(trajectory[i], [0.6, 0.6, 0.6], [2.0, 1.0, 1.5, 1.5])) @ v
 
             qi = np.clip(qi + qd.copy() * dt, q_min, q_max)  #clamp joint angles
             if (qi.copy()[0] < 0.025):
@@ -151,11 +151,12 @@ with mujoco.viewer.launch_passive(model, data) as viewer:
         joint_2_pid = PID_Controller(21.0, 9.0, -1.0)
         joint_3_pid = PID_Controller(11.0, 2.0, -0.4)
 
+        # Find a way to determine the desired acceleration vector to produce controlled jump
         # Perform Jump
-        jump([1.5, 7.0], dt, q0, 100)
+        jump([0.0, 7.0], dt, q0, 100)
 
         # Reset Position
-        move_to_pose(q0)
+        move_to_pose(q0, num_steps=30)
 
         mujoco.mj_step(model, data)
         viewer.sync()
